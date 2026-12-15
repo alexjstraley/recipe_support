@@ -113,12 +113,10 @@ let manageItems = false;
 let editingRecipeIngredientRef = null;
 let draftRecipeIngredients = [];
 let editingIngredientId = null;
-let planningRecipes = false;
 const initialRecipeCount = 4;
 const recipePageSize = 10;
 const recipeOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 let recipeLimit = initialRecipeCount;
-let plannedRecipeIds = new Set();
 
 const $ = (selector) => document.querySelector(selector);
 const emptyTemplate = $("#empty-state-template");
@@ -491,7 +489,7 @@ recipeForm.addEventListener("submit", (event) => {
 
 $("#clear-recipe").addEventListener("click", startNewRecipe);
 $("#new-recipe").addEventListener("click", startNewRecipe);
-$("#plan-recipes").addEventListener("click", toggleRecipePlanning);
+$("#plan-recipes").addEventListener("click", () => openWeekPlan());
 $("#recipe-search").addEventListener("input", () => {
   recipeLimit = initialRecipeCount;
   renderRecipeDirectory(currentRecipes());
@@ -677,14 +675,13 @@ async function handleSession(session) {
   document.querySelectorAll("#app-screen form").forEach(form => form.reset());
   $("#signed-in-email").textContent = "";
   $("#workspace-title").textContent = "My Kitchen";
-  for (const selector of ["#recipes-list","#active-list-items","#lists-list","#sharing-list","#recipe-ingredients-list","#recipe-grocery-actions","#recipe-plan-panel","#list-switcher"]) $(selector).replaceChildren();
+  for (const selector of ["#recipes-list","#active-list-items","#lists-list","#sharing-list","#recipe-ingredients-list","#recipe-grocery-actions","#list-switcher"]) $(selector).replaceChildren();
   renderCommonItemOptions();
   renderStandardItems();
   editingRecipeId = null; activeListId = null; draftRecipeIngredients = [];
   $("#recipe-search").value = "";
   recipeLimit = initialRecipeCount;
   clearRecipeIngredientFields();
-  plannedRecipeIds.clear();
   document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
   if (!user) { setBusy(false); showAuth(); setStatus(""); return; }
   showAuth();
@@ -741,8 +738,6 @@ function render() {
   if (!editingRecipeId && recipes.length && !creatingRecipe) editingRecipeId = recipes[0].id;
   if (activeListId && !lists.some((list) => list.id === activeListId)) activeListId = null;
   if (!activeListId && lists.length) activeListId = lists[0].id;
-  plannedRecipeIds = new Set([...plannedRecipeIds].filter((recipeId) => recipes.some((recipe) => recipe.id === recipeId)));
-
   renderTagInputs();
   renderRecipes(recipes, lists);
   renderLists(lists);
@@ -771,36 +766,6 @@ function renderProfile() {
 
 
 function renderRecipes(recipes, lists) {
-  const planPanel = $("#recipe-plan-panel");
-  const planButton = $("#plan-recipes");
-  const editableLists = lists.filter(owned);
-  const plannedRecipes = recipes.filter((recipe) => plannedRecipeIds.has(recipe.id));
-  const plannedIngredientCount = plannedRecipes.reduce((total, recipe) => total + normalizeRecipeIngredients(recipe.ingredients).length, 0);
-  const listOptions = editableLists.map((list) => `<option value="${escapeHtml(list.id)}" ${list.id === activeListId ? "selected" : ""}>${escapeHtml(list.name)}</option>`).join("");
-
-  planButton.setAttribute("aria-pressed", String(planningRecipes));
-  planButton.textContent = planningRecipes ? "Done" : "Plan week";
-  planPanel.classList.toggle("hidden", !planningRecipes);
-  planPanel.innerHTML = planningRecipes ? `
-    <div class="recipe-plan-summary">
-      <strong>${plannedRecipes.length} selected</strong>
-      <span>${plannedIngredientCount} ingredients</span>
-    </div>
-    <label>
-      Add to
-      <select id="recipe-plan-target-list" ${editableLists.length ? "" : "disabled"}>
-        ${listOptions || `<option value="">Create a grocery list first</option>`}
-      </select>
-    </label>
-    <div class="recipe-plan-actions">
-      <button id="add-planned-recipes" class="primary small" type="button" ${plannedRecipes.length && editableLists.length ? "" : "disabled"}>Add plan</button>
-      <button id="clear-planned-recipes" class="ghost small" type="button" ${plannedRecipes.length ? "" : "disabled"}>Clear</button>
-    </div>
-  ` : "";
-
-  $("#add-planned-recipes")?.addEventListener("click", () => addPlannedRecipesToList($("#recipe-plan-target-list").value));
-  $("#clear-planned-recipes")?.addEventListener("click", clearPlannedRecipes);
-
   renderRecipeDirectory(recipes);
   renderActiveRecipe(recipes.find((recipe) => recipe.id === editingRecipeId) || null, lists);
 }
@@ -822,17 +787,14 @@ function renderRecipeDirectory(recipes) {
   if (!recipes.length) addEmpty(container);
   visible.forEach((recipe) => {
     const button = document.createElement("button");
-    const isPlanned = plannedRecipeIds.has(recipe.id);
-    button.className = `list-chip recipe-chip ${recipe.id === editingRecipeId ? "active" : ""} ${isPlanned ? "planned" : ""}`;
+    button.className = `list-chip recipe-chip ${recipe.id === editingRecipeId ? "active" : ""}`;
     button.type = "button";
     button.dataset.openRecipe = recipe.id;
-    button.setAttribute("aria-pressed", String(isPlanned));
     button.innerHTML = `
       <span>
         <strong>${escapeHtml(recipe.title)}</strong>
         <small>${recipe.servings ? `${escapeHtml(recipe.servings)} ${recipe.servings === 1 ? "serving" : "servings"} &middot; ` : ""}${normalizeRecipeIngredients(recipe.ingredients).length} ingredients</small>
       </span>
-      <span class="recipe-select-indicator" aria-hidden="true">${isPlanned ? "Selected" : "Select"}</span>
     `;
     attachRecipeChipInteraction(button);
     container.append(button);
@@ -1155,8 +1117,7 @@ function attachRecipeChipInteraction(button) {
     cancelLongPress();
     longPressTimer = setTimeout(() => {
       longPressHandled = true;
-      setRecipePlanning(true);
-      togglePlannedRecipe(recipeId);
+      openWeekPlan(recipeId);
     }, 520);
   });
   button.addEventListener("pointerup", cancelLongPress);
@@ -1164,39 +1125,112 @@ function attachRecipeChipInteraction(button) {
   button.addEventListener("pointerleave", cancelLongPress);
   button.addEventListener("click", () => {
     if (longPressHandled) return;
-    if (planningRecipes) {
-      togglePlannedRecipe(recipeId);
-      return;
-    }
     openRecipe(recipeId);
   });
 }
 
-function toggleRecipePlanning() {
-  setRecipePlanning(!planningRecipes);
-}
+function openWeekPlan(initialRecipeId) {
+  const dialog = $("#week-plan");
+  const options = $("#plan-options");
+  const next = $("#plan-next");
+  const back = $("#plan-back");
+  const destination = $("#plan-destination");
+  const lists = currentLists().filter(owned);
+  const recipes = currentRecipes().map(recipe => ({
+    title: recipe.title,
+    selected: recipe.id === initialRecipeId,
+    ingredients: normalizeRecipeIngredients(recipe.ingredients).map(ingredient => ({
+      ...ingredient, recipeTitle: recipe.title, selected: true
+    }))
+  }));
+  let reviewing = false;
+  let rows = recipes;
 
-function setRecipePlanning(enabled) {
-  planningRecipes = enabled;
-  if (!planningRecipes) plannedRecipeIds.clear();
-  render();
-}
+  destination.innerHTML = lists.length
+    ? 'Add to<select id="recipe-plan-target-list"></select>'
+    : 'New grocery list<input maxlength="200" value="Weekly groceries" required />';
+  const target = destination.lastElementChild;
+  lists.forEach(list => target.add(new Option(list.name, list.id, false, list.id === activeListId)));
 
-function togglePlannedRecipe(recipeId) {
-  const recipe = state.recipes.find((item) => item.id === recipeId);
-  if (!recipe || !canAccess(recipe)) return;
-  if (plannedRecipeIds.has(recipeId)) {
-    plannedRecipeIds.delete(recipeId);
-  } else {
-    plannedRecipeIds.add(recipeId);
+  function updateCount() {
+    const count = rows.filter(row => row.selected).length;
+    $("#plan-count").textContent = reviewing
+      ? `${count} of ${rows.length} ingredients to add`
+      : `${count} of ${recipes.length} recipes selected`;
+    back.disabled = !reviewing && !count;
+    next.disabled = reviewing
+      ? !count || !target.value.trim()
+      : !recipes.some(recipe => recipe.selected && recipe.ingredients.length);
   }
-  planningRecipes = true;
-  render();
-}
 
-function clearPlannedRecipes() {
-  plannedRecipeIds.clear();
-  render();
+  function showStep() {
+    rows = reviewing ? recipes.filter(recipe => recipe.selected).flatMap(recipe => recipe.ingredients) : recipes;
+    $("#plan-step").textContent = reviewing ? "Plan week · 2 of 2" : "Plan week · 1 of 2";
+    $("#plan-title").textContent = reviewing ? "Review ingredients" : "Choose recipes";
+    $("#plan-hint").textContent = reviewing
+      ? "Uncheck anything you already have. Your recipes will stay the same."
+      : recipes.length ? "Select the recipes you want to cook this week." : "Save a recipe to start planning.";
+    destination.classList.toggle("hidden", !reviewing);
+    back.textContent = reviewing ? "Back" : "Clear";
+    next.textContent = reviewing ? "Accept & add to list" : "Preview ingredients";
+    options.classList.toggle("review", reviewing);
+    options.replaceChildren(...rows.map(row => {
+      const label = document.createElement("label");
+      const details = reviewing
+        ? `<strong>${escapeHtml(row.name)}</strong> ${escapeHtml(row.quantity)}
+           <span class="plan-tag">${escapeHtml(row.recipeTitle)}</span>`
+        : `<strong>${escapeHtml(row.title)}</strong>
+           <small>${row.ingredients.length === 1 ? "1 ingredient" : row.ingredients.length + " ingredients"}</small>`;
+      label.innerHTML = `<input type="checkbox"><span>${details}</span>`;
+      const checkbox = label.firstElementChild;
+      checkbox.checked = row.selected;
+      checkbox.disabled = !reviewing && !row.ingredients.length;
+      checkbox.onchange = () => {
+        row.selected = checkbox.checked;
+        updateCount();
+      };
+      return label;
+    }));
+    options.scrollTop = 0;
+    updateCount();
+    $("#plan-title").focus();
+  }
+
+  target.oninput = updateCount;
+  $("#cancel-plan").onclick = () => dialog.close();
+  back.onclick = () => {
+    if (!reviewing) recipes.forEach(recipe => { recipe.selected = false; });
+    reviewing = false;
+    showStep();
+  };
+  next.onclick = () => {
+    if (!reviewing) {
+      reviewing = true;
+      showStep();
+      return;
+    }
+    const ingredients = rows.filter(row => row.selected);
+    if (!ingredients.length || !target.value.trim()) return;
+    let list = currentLists().find(item => item.id === target.value);
+    if (!lists.length) {
+      list = {
+        id: id("list"), name: target.value.trim(), owner: sessionEmail, ownerId: sessionUser.id,
+        createdAt: new Date().toISOString(), sharedWith: [], items: []
+      };
+      state.lists.push(list);
+    }
+    if (!list || !assertOwner(list)) return;
+    dialog.close();
+    addIngredientsToList(list, ingredients);
+  };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    options.replaceChildren();
+    destination.replaceChildren();
+    next.onclick = back.onclick = $("#cancel-plan").onclick = dialog.onclose = null;
+  };
+  showStep();
+  dialog.showModal();
 }
 
 function deleteRecipe(recipeId) {
@@ -1230,39 +1264,13 @@ function addRecipeToList(recipeId, listId) {
   }
   if (!assertOwner(list)) return;
 
-  normalizeRecipeIngredients(recipe.ingredients).forEach((ingredient) => addGroceryItem(list, ingredient.name, ingredient.quantity, ingredient.tag));
-  list.updatedAt = new Date().toISOString();
-  activeListId = list.id;
-  saveState();
-  showView("groceries");
-  render();
+  addIngredientsToList(list, normalizeRecipeIngredients(recipe.ingredients));
 }
 
-function addPlannedRecipesToList(listId) {
-  const selectedRecipes = currentRecipes().filter((recipe) => plannedRecipeIds.has(recipe.id));
-  if (!selectedRecipes.length) return;
-
-  if (!listId) {
-    alert("Create a grocery list first.");
-    showView("groceries");
-    $("#detail-list-name").focus();
-    return;
-  }
-
-  const list = state.lists.find((item) => item.id === listId);
-  if (!list) {
-    alert("Choose an available grocery list.");
-    return;
-  }
-  if (!assertOwner(list)) return;
-
-  selectedRecipes.forEach((recipe) => {
-    normalizeRecipeIngredients(recipe.ingredients).forEach((ingredient) => addGroceryItem(list, ingredient.name, ingredient.quantity, ingredient.tag));
-  });
+function addIngredientsToList(list, ingredients) {
+  ingredients.forEach(ingredient => addGroceryItem(list, ingredient.name, ingredient.quantity, ingredient.tag));
   list.updatedAt = new Date().toISOString();
   activeListId = list.id;
-  planningRecipes = false;
-  plannedRecipeIds.clear();
   saveState();
   showView("groceries");
   render();

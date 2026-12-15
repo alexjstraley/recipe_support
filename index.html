@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Shopping list</title>
-    <link rel="stylesheet" href="styles.css?v=recipe-search" />
+    <link rel="stylesheet" href="styles.css?v=week-plan" />
   </head>
   <body>
     <div class="sync-bar" role="status" aria-live="polite"><span id="sync-status"></span><button id="download-unsaved" class="ghost small hidden" type="button">Download unsaved changes</button><button id="discard-unsaved" class="ghost small hidden" type="button">Discard backup</button></div>
@@ -187,11 +187,10 @@
               <div class="list-directory-heading">
                 <h3>Your recipes</h3>
                 <div class="list-directory-actions">
-                  <button id="plan-recipes" class="ghost small" type="button" aria-pressed="false">Plan week</button>
+                  <button id="plan-recipes" class="ghost small" type="button" aria-haspopup="dialog">Plan week</button>
                   <button id="new-recipe" class="ghost small" type="button">New recipe</button>
                 </div>
               </div>
-              <div id="recipe-plan-panel" class="recipe-plan-panel hidden" aria-live="polite"></div>
               <input id="recipe-search" type="search" placeholder="Search recipes by name" aria-label="Search recipes by name" aria-controls="recipes-list" autocomplete="off" />
               <div class="recipe-results">
                 <span id="recipe-count" role="status"></span>
@@ -440,6 +439,26 @@
 
     <datalist id="common-item-options"></datalist>
 
+    <dialog id="week-plan" class="app-dialog" aria-labelledby="plan-title">
+      <header class="dialog-chrome">
+        <div>
+          <p class="eyebrow" id="plan-step"></p>
+          <h3 id="plan-title" tabindex="-1"></h3>
+        </div>
+        <button type="button" class="ghost" id="cancel-plan">Cancel</button>
+      </header>
+      <p id="plan-hint"></p>
+      <div id="plan-options"></div>
+      <footer>
+        <label id="plan-destination" class="hidden"></label>
+        <div id="plan-count" role="status"></div>
+        <div class="plan-buttons">
+          <button type="button" class="ghost" id="plan-back">Clear</button>
+          <button type="button" class="primary" id="plan-next"></button>
+        </div>
+      </footer>
+    </dialog>
+
     <dialog id="edit-ingredient-dialog" class="app-dialog" aria-labelledby="edit-ingredient-title">
       <form method="dialog" class="dialog-chrome">
         <div><p class="eyebrow">Recipe ingredient</p><h3 id="edit-ingredient-title">Edit ingredient</h3></div>
@@ -469,7 +488,7 @@
     <script src="vendor/supabase.js"></script>
     <script src="supabase-config.js"></script>
     <script src="cloud-store.js"></script>
-    <script src="app.js?v=recipe-search"></script>
+    <script src="app.js?v=week-plan"></script>
     <script src="voice-entry.js"></script>
   </body>
 </html>
