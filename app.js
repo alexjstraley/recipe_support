@@ -210,18 +210,7 @@ function saveState(recipeId = null) {
       if (!sessionUser || !savedState) throw new Error("Sign in before saving.");
       const changes = CloudStore.changes(savedState, draft, sessionUser);
       if (changes.length) {
-        let { data, error } = await cloud.rpc("save_workspace", { changes });
-        // Older databases still require the original four-serving default.
-        // Retry only this rejected transaction, leaving optional servings untouched elsewhere.
-        if (generation === authGeneration && error?.code === "23502" &&
-            error.message.includes('column "servings" of relation "recipes"')) {
-          const compatible = changes.map(change =>
-            change.kind === "recipe" && change.operation === "save" && change.data.servings == null
-              ? { ...change, data: { ...change.data, servings: 4 } } : change);
-          if (compatible.some((change, i) => change !== changes[i])) {
-            ({ data, error } = await cloud.rpc("save_workspace", { changes: compatible }));
-          }
-        }
+        const { data, error } = await cloud.rpc("save_workspace", { changes });
         if (error) throw error;
         if (generation !== authGeneration) return;
         state = ensureState(CloudStore.decode(data, sessionUser, defaultState));

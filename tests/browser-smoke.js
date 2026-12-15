@@ -321,10 +321,14 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     failSave = false;
     await page.locator("#save-recipe").click();
     await page.waitForFunction(() => !busy);
-    assert.equal(workspace.recipes.length, 2);
     assert.equal(servingsRejections, 1);
-    assert.equal(workspace.recipes.find(recipe => recipe.title === "Second soup").servings, 4);
+    assert.equal(workspace.recipes.length, 1, "Never silently substitute a serving count");
+    assert.equal(await page.locator("#recipe-servings").inputValue(), "");
     requireServings = false;
+    await page.locator("#save-recipe").click();
+    await page.waitForFunction(() => !busy);
+    assert.equal(workspace.recipes.length, 2);
+    assert.equal(workspace.recipes.find(recipe => recipe.title === "Second soup").servings, null);
     assert.equal(workspace.recipes.find(recipe => recipe.id === soupId).title, "Cloud soup");
     page.once("dialog", dialog => dialog.accept());
     await page.locator("#delete-recipe").click();
@@ -338,6 +342,9 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.locator("#save-recipe").click();
     await page.waitForFunction(() => !busy);
     assert.equal(workspace.recipes[0].servings, null);
+    await page.reload();
+    await page.locator('[data-view="recipes"]').click();
+    assert.equal(await page.locator("#recipe-name").inputValue(), "Cloud soup");
     assert.equal(await page.locator("#recipe-servings").inputValue(), "");
     await page.locator('[data-view="groceries"]').click();
     // Stored content stays text even when it looks like HTML.
