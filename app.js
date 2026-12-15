@@ -860,7 +860,7 @@ function renderActiveRecipe(recipe, lists) {
   });
 }
 
-function renderRecipeIngredients(canEdit = true) {
+function renderRecipeIngredients(canEdit = true, selecting = false) {
   const container = $("#recipe-ingredients-list");
   container.innerHTML = "";
   $("#add-recipe-ingredient").disabled = !canEdit;
@@ -874,14 +874,27 @@ function renderRecipeIngredients(canEdit = true) {
   }
 
   const detail = document.createElement("article");
-  const canManage = canEdit && manageRecipeIngredients;
+  const canManage = canEdit && manageRecipeIngredients && !selecting;
   detail.className = `active-list-card shopping-list-card ${canManage ? "manage-mode" : ""}`;
   detail.innerHTML = `
-    ${canEdit ? `<div class="card-actions"><button id="toggle-manage-ingredients" class="ghost small" type="button" aria-pressed="${canManage}">${canManage ? "Done" : "Manage"}</button></div>` : ""}
+    ${selecting ? `
+      <div class="ingredient-bulk">
+        <strong id="ingredient-count" role="status"></strong>
+        <button id="select-all-ingredients" class="ghost small" type="button">Select all</button>
+        <button id="cancel-ingredient-selection" class="ghost small" type="button">Cancel</button>
+        <select id="bulk-ingredient-tag" class="tag-select" aria-label="Tag for selected ingredients">${tagOptions("")}</select>
+        <button id="apply-ingredient-tag" class="primary small" type="button">Apply tag</button>
+        <button id="remove-selected-ingredients" class="danger small" type="button">Remove selected</button>
+      </div>
+    ` : canEdit ? `<div class="card-actions">
+      <button id="select-ingredients" class="ghost small" type="button">Select multiple</button>
+      <button id="toggle-manage-ingredients" class="ghost small" type="button" aria-pressed="${canManage}">${canManage ? "Done" : "Manage"}</button>
+    </div>` : ""}
     <ul class="items shopping-items">
       ${draftRecipeIngredients.map((ingredient) => `
         <li class="item-row ${ingredient.tag ? `tag-${escapeHtml(ingredient.tag)}` : ""}">
-          <button class="item-tap-target" data-edit-recipe-ingredient="${escapeHtml(ingredient.id)}" type="button" aria-label="Edit ${escapeHtml(ingredient.name)}" title="Hold to edit ingredient" ${canEdit ? "" : "disabled"}>
+          ${selecting ? `<label class="ingredient-choice"><input type="checkbox" data-select-ingredient>` :
+            `<button class="item-tap-target" data-edit-recipe-ingredient="${escapeHtml(ingredient.id)}" type="button" aria-label="Edit ${escapeHtml(ingredient.name)}" title="Hold to edit ingredient" ${canEdit ? "" : "disabled"}>`}
           <span class="item-main">
             <span class="item-name">${escapeHtml(ingredient.name)}</span>
             <span class="item-subline">
@@ -889,7 +902,7 @@ function renderRecipeIngredients(canEdit = true) {
               ${ingredient.tag ? `<span class="tag-pill tag-${escapeHtml(ingredient.tag)}">${escapeHtml(tagLabel(ingredient.tag))}</span>` : ""}
             </span>
           </span>
-          </button>
+          ${selecting ? "</label>" : "</button>"}
           ${canManage ? `<span class="item-actions">
             <select class="tag-select" data-recipe-tag="${escapeHtml(ingredient.id)}" aria-label="Tag ${escapeHtml(ingredient.name)}" ${canEdit ? "" : "disabled"}>
               ${tagOptions(ingredient.tag)}
@@ -901,6 +914,14 @@ function renderRecipeIngredients(canEdit = true) {
     </ul>
   `;
   container.append(detail);
+  if (selecting) {
+    attachIngredientSelection(detail);
+    return;
+  }
+  container.querySelector("#select-ingredients")?.addEventListener("click", () => {
+    renderRecipeIngredients(true, true);
+    $("#select-all-ingredients").focus();
+  });
   container.querySelector("#toggle-manage-ingredients")?.addEventListener("click", () => {
     manageRecipeIngredients = !manageRecipeIngredients;
     renderRecipeIngredients(canEdit);
@@ -910,6 +931,46 @@ function renderRecipeIngredients(canEdit = true) {
 
   container.querySelectorAll("[data-recipe-tag]").forEach((select) => select.addEventListener("change", () => tagDraftRecipeIngredient(select.dataset.recipeTag, select.value)));
   container.querySelectorAll("[data-remove-recipe-ingredient]").forEach((button) => button.addEventListener("click", () => removeDraftRecipeIngredient(button.dataset.removeRecipeIngredient)));
+}
+
+function attachIngredientSelection(detail) {
+  const boxes = [...detail.querySelectorAll("[data-select-ingredient]")];
+  const toggle = $("#select-all-ingredients");
+  const apply = $("#apply-ingredient-tag");
+  const remove = $("#remove-selected-ingredients");
+  const tag = $("#bulk-ingredient-tag");
+  const selected = () => draftRecipeIngredients.filter((_, index) => boxes[index].checked);
+  function updateSelection() {
+    const count = selected().length;
+    $("#ingredient-count").textContent = `${count} selected`;
+    toggle.textContent = count === boxes.length ? "Clear selection" : "Select all";
+    apply.disabled = remove.disabled = count === 0;
+    apply.textContent = tag.value ? "Apply tag" : "Clear tag";
+  }
+  function finish() {
+    renderRecipeIngredients();
+    ($("#select-ingredients") || $("#recipe-ingredient-item")).focus();
+  }
+  detail.addEventListener("change", updateSelection);
+  toggle.addEventListener("click", () => {
+    const check = boxes.some(box => !box.checked);
+    boxes.forEach(box => { box.checked = check; });
+    updateSelection();
+  });
+  $("#cancel-ingredient-selection").addEventListener("click", finish);
+  apply.addEventListener("click", () => {
+    selected().forEach(ingredient => setDraftIngredientTag(ingredient, tag.value));
+    finish();
+  });
+  remove.addEventListener("click", () => {
+    const items = new Set(selected());
+    if (!confirm(`Remove ${items.size} selected ingredient${items.size === 1 ? "" : "s"} from this recipe?`)) return;
+    if ([...items].some(item => item.id === editingIngredientId)) clearRecipeIngredientFields();
+    draftRecipeIngredients = draftRecipeIngredients.filter(item => !items.has(item));
+    recipeDirty = true;
+    finish();
+  });
+  updateSelection();
 }
 
 function renderLists(lists) {
@@ -1699,13 +1760,17 @@ function removeDraftRecipeIngredient(ingredientId) {
 }
 
 function tagDraftRecipeIngredient(ingredientId, tag) {
-  recipeDirty = true;
   const ingredient = draftRecipeIngredients.find((item) => item.id === ingredientId);
   if (!ingredient) return;
+  setDraftIngredientTag(ingredient, tag);
+  renderRecipeIngredients(true);
+}
+
+function setDraftIngredientTag(ingredient, tag) {
+  recipeDirty = true;
   ingredient.tag = normalizeTag(tag);
   if (ingredient.tag) rememberTag(ingredient.name, ingredient.tag);
   learnStandardItem(ingredient.name, ingredient.tag);
-  renderRecipeIngredients(true);
 }
 
 function clearRecipeIngredientFields() {
@@ -2247,8 +2312,11 @@ function discardRecipeDraft() {
   retryRecipeId = null;
   recipeDirty = false; return true;
 }
-recipeForm.addEventListener("input", () => { recipeDirty = true; });
-recipeForm.addEventListener("change", () => { recipeDirty = true; });
+function markRecipeDirty(event) {
+  if (!event.target.matches("[data-select-ingredient], #bulk-ingredient-tag")) recipeDirty = true;
+}
+recipeForm.addEventListener("input", markRecipeDirty);
+recipeForm.addEventListener("change", markRecipeDirty);
 window.addEventListener("offline", () => { setStatus("Offline. Changes cannot be saved until you reconnect.", true); });
 window.addEventListener("online", () => { setStatus("Connection restored. Refresh cloud data before retrying a failed save."); });
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
