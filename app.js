@@ -770,10 +770,15 @@ function renderRecipes(recipes, lists) {
   renderActiveRecipe(recipes.find((recipe) => recipe.id === editingRecipeId) || null, lists);
 }
 
+function filterRecipesByName(recipes, search) {
+  const query = search.trim().toLowerCase();
+  return query ? recipes.filter(recipe => recipe.title.toLowerCase().includes(query)) : recipes;
+}
+
 function renderRecipeDirectory(recipes) {
   const container = $("#recipes-list");
-  const query = $("#recipe-search").value.trim().toLowerCase();
-  const matches = query ? recipes.filter(recipe => recipe.title.toLowerCase().includes(query)) : recipes;
+  const query = $("#recipe-search").value.trim();
+  const matches = filterRecipesByName(recipes, query);
   const visible = matches.slice(0, recipeLimit);
   const remaining = matches.length - visible.length;
   const more = $("#more-recipes");
@@ -1132,6 +1137,8 @@ function attachRecipeChipInteraction(button) {
 function openWeekPlan(initialRecipeId) {
   const dialog = $("#week-plan");
   const options = $("#plan-options");
+  const search = $("#plan-search");
+  search.value = "";
   const next = $("#plan-next");
   const back = $("#plan-back");
   const destination = $("#plan-destination");
@@ -1174,7 +1181,15 @@ function openWeekPlan(initialRecipeId) {
     back.textContent = reviewing ? "Back" : "Clear";
     next.textContent = reviewing ? "Accept & add to list" : "Preview ingredients";
     options.classList.toggle("review", reviewing);
-    options.replaceChildren(...rows.map(row => {
+    search.classList.toggle("hidden", reviewing || !recipes.length);
+    renderOptions();
+    updateCount();
+    $("#plan-title").focus();
+  }
+
+  function renderOptions() {
+    const visible = reviewing ? rows : filterRecipesByName(rows, search.value);
+    options.replaceChildren(...visible.map(row => {
       const label = document.createElement("label");
       const details = reviewing
         ? `<strong>${escapeHtml(row.name)}</strong> ${escapeHtml(row.quantity)}
@@ -1191,11 +1206,11 @@ function openWeekPlan(initialRecipeId) {
       };
       return label;
     }));
+    if (!visible.length && recipes.length) options.textContent = "No matching recipes";
     options.scrollTop = 0;
-    updateCount();
-    $("#plan-title").focus();
   }
 
+  search.oninput = renderOptions;
   target.oninput = updateCount;
   $("#cancel-plan").onclick = () => dialog.close();
   back.onclick = () => {
@@ -1226,6 +1241,8 @@ function openWeekPlan(initialRecipeId) {
   dialog.onclose = () => {
     if (dialog.open) return;
     options.replaceChildren();
+    search.oninput = null;
+    search.value = "";
     destination.replaceChildren();
     next.onclick = back.onclick = $("#cancel-plan").onclick = dialog.onclose = null;
   };

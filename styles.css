@@ -765,7 +765,12 @@ select:disabled {
   text-align: left;
 }
 
-#recipe-search {
+#plan-search {
+  margin-bottom: 12px;
+}
+
+#recipe-search,
+#plan-search {
   width: 100%;
   min-height: 44px;
   font-size: 1rem;

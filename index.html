@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Shopping list</title>
-    <link rel="stylesheet" href="styles.css?v=week-plan" />
+    <link rel="stylesheet" href="styles.css?v=week-plan-search" />
   </head>
   <body>
     <div class="sync-bar" role="status" aria-live="polite"><span id="sync-status"></span><button id="download-unsaved" class="ghost small hidden" type="button">Download unsaved changes</button><button id="discard-unsaved" class="ghost small hidden" type="button">Discard backup</button></div>
@@ -448,6 +448,7 @@
         <button type="button" class="ghost" id="cancel-plan">Cancel</button>
       </header>
       <p id="plan-hint"></p>
+      <input id="plan-search" type="search" placeholder="Search recipes by name" aria-label="Search recipes by name" aria-controls="plan-options" autocomplete="off" />
       <div id="plan-options"></div>
       <footer>
         <label id="plan-destination" class="hidden"></label>
@@ -488,7 +489,7 @@
     <script src="vendor/supabase.js"></script>
     <script src="supabase-config.js"></script>
     <script src="cloud-store.js"></script>
-    <script src="app.js?v=week-plan"></script>
+    <script src="app.js?v=week-plan-search"></script>
     <script src="voice-entry.js"></script>
   </body>
 </html>
