@@ -225,6 +225,7 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     for (let i = 0; i < 2; i++) await page.locator("[data-remove-recipe-ingredient]").first().click();
     await page.locator("#new-recipe").click();
     await page.locator("#recipe-name").fill("Cloud soup");
+    assert.equal(await page.getByLabel("Servings (optional)").isVisible(), true);
     assert.equal(await page.locator("#recipe-servings").inputValue(), "");
     await page.locator("#recipe-instructions").fill("Simmer until ready.");
     await page.locator("#recipe-ingredient-item").fill("Carrots, broccoli, ,");
@@ -284,16 +285,20 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.locator("#edit-ingredient-name").fill("Red lentils");
     await page.locator("#edit-ingredient-quantity").fill("2 cups");
     await page.locator("#edit-ingredient-form button[type=submit]").click();
+    await page.locator("#recipe-servings").fill("6");
     failSave = true;
     await page.locator("#save-recipe").click();
     await page.waitForFunction(() => !busy && document.querySelector("#sync-status").textContent.includes("Simulated save failure"));
     assert.equal(workspace.recipes[0].ingredients[0].name, "Lentils");
+    assert.equal(await page.locator("#recipe-servings").inputValue(), "6");
     assert.equal(await page.locator("#recipe-ingredients-list .item-name").first().textContent(), "Red lentils");
     failSave = false;
     await page.locator("#save-recipe").click();
     await page.waitForFunction(() => document.querySelector("#sync-status").textContent === "Saved to Supabase");
     assert.equal(workspace.recipes.length, 1);
     assert.equal(workspace.recipes[0].id, soupId);
+    assert.equal(workspace.recipes[0].servings, 6);
+    assert.match(await page.locator("#recipes-list").textContent(), /6 servings/);
     assert.equal(await page.locator("#download-unsaved").isHidden(), true);
     assert.equal(workspace.recipes[0].ingredients.length, 1);
     assert.equal(workspace.recipes[0].ingredients[0].name, "Red lentils");
@@ -328,6 +333,11 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.locator("#app-screen").waitFor({state:"visible"});
     await page.locator('[data-view="recipes"]').click();
     assert.equal(await page.locator("#recipe-name").inputValue(),"Cloud soup");
+    assert.equal(await page.locator("#recipe-servings").inputValue(), "6");
+    await page.locator("#recipe-servings").fill("");
+    await page.locator("#save-recipe").click();
+    await page.waitForFunction(() => !busy);
+    assert.equal(workspace.recipes[0].servings, null);
     assert.equal(await page.locator("#recipe-servings").inputValue(), "");
     await page.locator('[data-view="groceries"]').click();
     // Stored content stays text even when it looks like HTML.

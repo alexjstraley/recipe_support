@@ -800,7 +800,7 @@ function renderRecipes(recipes, lists) {
     button.innerHTML = `
       <span>
         <strong>${escapeHtml(recipe.title)}</strong>
-        <small>${normalizeRecipeIngredients(recipe.ingredients).length} ingredients</small>
+        <small>${recipe.servings ? `${escapeHtml(recipe.servings)} ${recipe.servings === 1 ? "serving" : "servings"} &middot; ` : ""}${normalizeRecipeIngredients(recipe.ingredients).length} ingredients</small>
       </span>
       <span class="recipe-select-indicator" aria-hidden="true">${isPlanned ? "Selected" : "Select"}</span>
     `;
