@@ -114,6 +114,10 @@ let editingRecipeIngredientRef = null;
 let draftRecipeIngredients = [];
 let editingIngredientId = null;
 let planningRecipes = false;
+const initialRecipeCount = 4;
+const recipePageSize = 10;
+const recipeOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+let recipeLimit = initialRecipeCount;
 let plannedRecipeIds = new Set();
 
 const $ = (selector) => document.querySelector(selector);
@@ -313,7 +317,7 @@ function owned(record) {
 }
 
 function currentRecipes() {
-  return state.recipes.filter(canAccess).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return state.recipes.filter(canAccess).sort((a, b) => recipeOrder.compare(a.title, b.title));
 }
 
 function currentLists() {
@@ -356,7 +360,7 @@ document.querySelectorAll("[data-auth-mode]").forEach((button) => {
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => {
     showView(button.dataset.view);
-    if (button.dataset.view === "recipes") $("#recipe-ingredient-item").focus({ preventScroll: true });
+    if (button.dataset.view === "recipes" && !currentRecipes().length) $("#recipe-ingredient-item").focus({ preventScroll: true });
   });
 });
 
@@ -488,6 +492,21 @@ recipeForm.addEventListener("submit", (event) => {
 $("#clear-recipe").addEventListener("click", startNewRecipe);
 $("#new-recipe").addEventListener("click", startNewRecipe);
 $("#plan-recipes").addEventListener("click", toggleRecipePlanning);
+$("#recipe-search").addEventListener("input", () => {
+  recipeLimit = initialRecipeCount;
+  renderRecipeDirectory(currentRecipes());
+});
+$("#collapse-recipes").addEventListener("click", () => {
+  recipeLimit = initialRecipeCount;
+  renderRecipeDirectory(currentRecipes());
+  $("#recipes-list button")?.focus({ preventScroll: true });
+});
+$("#more-recipes").addEventListener("click", () => {
+  const firstNewIndex = recipeLimit;
+  recipeLimit += recipePageSize;
+  renderRecipeDirectory(currentRecipes());
+  $("#recipes-list").children[firstNewIndex]?.focus({ preventScroll: true });
+});
 $("#delete-recipe").addEventListener("click", () => {
   if (editingRecipeId) deleteRecipe(editingRecipeId);
 });
@@ -662,6 +681,8 @@ async function handleSession(session) {
   renderCommonItemOptions();
   renderStandardItems();
   editingRecipeId = null; activeListId = null; draftRecipeIngredients = [];
+  $("#recipe-search").value = "";
+  recipeLimit = initialRecipeCount;
   clearRecipeIngredientFields();
   plannedRecipeIds.clear();
   document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
@@ -750,7 +771,6 @@ function renderProfile() {
 
 
 function renderRecipes(recipes, lists) {
-  const container = $("#recipes-list");
   const planPanel = $("#recipe-plan-panel");
   const planButton = $("#plan-recipes");
   const editableLists = lists.filter(owned);
@@ -758,7 +778,6 @@ function renderRecipes(recipes, lists) {
   const plannedIngredientCount = plannedRecipes.reduce((total, recipe) => total + normalizeRecipeIngredients(recipe.ingredients).length, 0);
   const listOptions = editableLists.map((list) => `<option value="${escapeHtml(list.id)}" ${list.id === activeListId ? "selected" : ""}>${escapeHtml(list.name)}</option>`).join("");
 
-  container.innerHTML = "";
   planButton.setAttribute("aria-pressed", String(planningRecipes));
   planButton.textContent = planningRecipes ? "Done" : "Plan week";
   planPanel.classList.toggle("hidden", !planningRecipes);
@@ -782,13 +801,26 @@ function renderRecipes(recipes, lists) {
   $("#add-planned-recipes")?.addEventListener("click", () => addPlannedRecipesToList($("#recipe-plan-target-list").value));
   $("#clear-planned-recipes")?.addEventListener("click", clearPlannedRecipes);
 
-  if (!recipes.length) {
-    addEmpty(container);
-    renderActiveRecipe(null, lists);
-    return;
-  }
+  renderRecipeDirectory(recipes);
+  renderActiveRecipe(recipes.find((recipe) => recipe.id === editingRecipeId) || null, lists);
+}
 
-  recipes.forEach((recipe) => {
+function renderRecipeDirectory(recipes) {
+  const container = $("#recipes-list");
+  const query = $("#recipe-search").value.trim().toLowerCase();
+  const matches = query ? recipes.filter(recipe => recipe.title.toLowerCase().includes(query)) : recipes;
+  const visible = matches.slice(0, recipeLimit);
+  const remaining = matches.length - visible.length;
+  const more = $("#more-recipes");
+  more.classList.toggle("hidden", !remaining);
+  more.textContent = `Show ${Math.min(remaining, recipePageSize)} more`;
+  $("#collapse-recipes").classList.toggle("hidden", visible.length <= initialRecipeCount);
+  $("#recipe-count").textContent = query && !matches.length
+    ? "No matching recipes"
+    : `A–Z · ${remaining ? visible.length + " of " : ""}${matches.length} ${matches.length === 1 ? "recipe" : "recipes"}`;
+  container.replaceChildren();
+  if (!recipes.length) addEmpty(container);
+  visible.forEach((recipe) => {
     const button = document.createElement("button");
     const isPlanned = plannedRecipeIds.has(recipe.id);
     button.className = `list-chip recipe-chip ${recipe.id === editingRecipeId ? "active" : ""} ${isPlanned ? "planned" : ""}`;
@@ -802,11 +834,9 @@ function renderRecipes(recipes, lists) {
       </span>
       <span class="recipe-select-indicator" aria-hidden="true">${isPlanned ? "Selected" : "Select"}</span>
     `;
+    attachRecipeChipInteraction(button);
     container.append(button);
   });
-
-  container.querySelectorAll("[data-open-recipe]").forEach(attachRecipeChipInteraction);
-  renderActiveRecipe(recipes.find((recipe) => recipe.id === editingRecipeId) || null, lists);
 }
 
 function renderActiveRecipe(recipe, lists) {
@@ -1105,7 +1135,9 @@ function openRecipe(recipeId) {
   editingRecipeId = recipeId;
   creatingRecipe = false;
   render();
-  $("#recipe-ingredient-item").focus();
+  const heading = $("#active-recipe-title");
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
 }
 
 function attachRecipeChipInteraction(button) {

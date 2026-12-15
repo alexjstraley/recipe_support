@@ -686,6 +686,42 @@ select:disabled {
   text-align: left;
 }
 
+#recipe-search {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.recipe-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+#collapse-recipes, #more-recipes {
+  min-height: 44px;
+}
+
+#more-recipes {
+  width: 100%;
+  margin-top: 8px;
+}
+
+#active-recipe-title {
+  scroll-margin-top: 110px;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 861px) {
+  .recipe-shell .list-directory-panel {
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto;
+  }
+}
+
 .recipe-chip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1566,14 +1602,8 @@ select:disabled {
     width: 100%;
   }
 
-  .recipe-chip {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 78px;
-  }
-
   .recipe-select-indicator {
-    justify-self: start;
-    min-width: 88px;
+    min-width: 0;
   }
 
   .recipe-plan-summary,

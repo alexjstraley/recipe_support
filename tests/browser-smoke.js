@@ -360,6 +360,31 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.locator('[data-view="recipes"]').click();
     assert.equal(await page.locator("#recipe-name").inputValue(), "Cloud soup");
     assert.equal(await page.locator("#recipe-servings").inputValue(), "");
+    await page.evaluate(() => {
+      const names = ["Zucchini bread", "apple pie", "Banana cake", ...Array.from({length: 12}, (_, i) => "Soup " + (12 - i))];
+      state.recipes.push(...names.map(title => ({ ...state.recipes[0], id: crypto.randomUUID(), title })));
+      render();
+    });
+    const titles = page.locator("#recipes-list strong");
+    const search = page.locator("#recipe-search");
+    assert.deepEqual(await titles.allTextContents(), ["apple pie", "Banana cake", "Cloud soup", "Soup 1"]);
+    if (mobile) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Recipe directory overflows");
+    await page.locator("#more-recipes").click();
+    assert.equal(await titles.count(), 14);
+    await page.locator("#more-recipes").click();
+    assert.equal(await titles.count(), 16);
+    await page.locator("#collapse-recipes").click();
+    assert.equal(await titles.count(), 4);
+    await page.locator("#recipe-name").fill("Unsaved title");
+    await search.fill(" ZUC ");
+    assert.deepEqual(await titles.allTextContents(), ["Zucchini bread"]);
+    await search.fill("missing");
+    assert.equal(await titles.count(), 0);
+    assert.match(await page.locator("#recipe-count").textContent(), /No matching/);
+    assert.equal(await page.locator("#recipe-name").inputValue(), "Unsaved title");
+    await search.clear();
+    assert.equal(await titles.count(), 4);
+    await page.reload();
     await page.locator('[data-view="groceries"]').click();
     // Stored content stays text even when it looks like HTML.
     // A custom item learned through the normal add flow remains useful for voice matching.
