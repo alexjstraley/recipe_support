@@ -210,7 +210,18 @@ function saveState(recipeId = null) {
       if (!sessionUser || !savedState) throw new Error("Sign in before saving.");
       const changes = CloudStore.changes(savedState, draft, sessionUser);
       if (changes.length) {
-        const { data, error } = await cloud.rpc("save_workspace", { changes });
+        let { data, error } = await cloud.rpc("save_workspace", { changes });
+        // Older databases still require the original four-serving default.
+        // Retry only this rejected transaction, leaving optional servings untouched elsewhere.
+        if (generation === authGeneration && error?.code === "23502" &&
+            error.message.includes('column "servings" of relation "recipes"')) {
+          const compatible = changes.map(change =>
+            change.kind === "recipe" && change.operation === "save" && change.data.servings == null
+              ? { ...change, data: { ...change.data, servings: 4 } } : change);
+          if (compatible.some((change, i) => change !== changes[i])) {
+            ({ data, error } = await cloud.rpc("save_workspace", { changes: compatible }));
+          }
+        }
         if (error) throw error;
         if (generation !== authGeneration) return;
         state = ensureState(CloudStore.decode(data, sessionUser, defaultState));
@@ -669,7 +680,11 @@ async function handleSession(session) {
     renderCommonItemOptions();
     showApp();
     restoreRecoveryDraft();
-    setStatus(failedDraft ? "An earlier save may be incomplete. Download its backup and refresh before editing." : "Connected to Supabase");
+    if (reopenRecipeDraft()) {
+      setStatus("Recovered an unsaved recipe from this tab. Review it and save again.");
+    } else {
+      setStatus(failedDraft ? "An earlier save may be incomplete. Download the backup to review your changes." : "Connected to Supabase");
+    }
     const legacy = loadState();
     const hasLegacy = [...legacy.recipes, ...legacy.lists].some(r => r.owner?.toLowerCase() === sessionEmail.toLowerCase());
     $("#import-local").classList.toggle("hidden", !hasLegacy);
@@ -2299,6 +2314,30 @@ function restoreRecoveryDraft() {
     else forgetRecoveryDraft();
   } catch { forgetRecoveryDraft(); }
   updateRecoveryActions();
+}
+function reopenRecipeDraft() {
+  // Older backups contain the whole workspace. Only reopen a single unambiguous
+  // insert or edit whose original server version is still current.
+  const candidates = failedDraft?.recipes?.filter(recipe => {
+    if (!owned(recipe)) return false;
+    const saved = state.recipes.find(item => item.id === recipe.id);
+    if (!saved) return !recipe._version;
+    return owned(saved) && saved._version === recipe._version && recipe.updatedAt !== recipe._version;
+  });
+  if (candidates?.length !== 1) return false;
+  const [recipe] = candidates;
+  retryRecipeId = recipe.id;
+  creatingRecipe = !recipe._version;
+  editingRecipeId = creatingRecipe ? null : recipe.id;
+  $("#recipe-name").value = recipe.title;
+  $("#recipe-servings").value = recipe.servings ?? "";
+  $("#recipe-shared").value = recipe.sharedWith.join(", ");
+  $("#recipe-instructions").value = recipe.instructions;
+  draftRecipeIngredients = normalizeRecipeIngredients(recipe.ingredients);
+  recipeDirty = true;
+  showView("recipes");
+  render();
+  return true;
 }
 function forgetRecoveryDraft() {
   if (sessionUser) { try { sessionStorage.removeItem("recipe-support-draft:" + sessionUser.id); } catch {} }

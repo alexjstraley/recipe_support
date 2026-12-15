@@ -21,6 +21,8 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     const token = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url")+"."+Buffer.from(JSON.stringify({ sub:user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString("base64url")+".test";
     let workspace = { recipes: [], lists: [], tags: {}, profile: null };
     let failSave = false;
+    let requireServings = false;
+    let servingsRejections = 0;
     await page.route("https://gsxjvjrzcqlldfgdzsjm.supabase.co/**", async route => {
       const url = route.request().url();
       let body = {};
@@ -29,7 +31,12 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
       else if (url.includes("/auth/v1/user")) body = user;
       else if (url.includes("/rpc/load_workspace")) body = workspace;
       else if (url.includes("/rpc/save_workspace")) {
-        if (failSave) { status = 400; body = { message: "Simulated save failure", code: "P0001" }; }
+        if (requireServings && route.request().postDataJSON().changes.some(c =>
+          c.kind === "recipe" && c.operation === "save" && c.data.servings == null)) {
+          servingsRejections++;
+          status = 400;
+          body = { code: "23502", message: 'null value in column "servings" of relation "recipes" violates not-null constraint' };
+        } else if (failSave) { status = 400; body = { message: "Simulated save failure", code: "P0001" }; }
         else {
           for (const c of route.request().postDataJSON().changes) {
             if (c.kind === "list") {
@@ -300,10 +307,19 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.waitForFunction(() => !busy && document.querySelector("#sync-status").textContent.includes("Simulated save failure"));
     assert.equal(await page.locator("#recipe-name").inputValue(), "Second soup");
     assert.equal(await page.locator("#delete-recipe").isDisabled(), true);
+    await page.reload();
+    await page.locator("#recipe-name").waitFor({state:"visible"});
+    assert.equal(await page.locator("#recipe-name").inputValue(), "Second soup");
+    assert.equal(await page.locator("#recipe-instructions").inputValue(), "Simmer the carrots.");
+    assert.equal(workspace.recipes.length, 1);
+    requireServings = true;
     failSave = false;
     await page.locator("#save-recipe").click();
     await page.waitForFunction(() => !busy);
     assert.equal(workspace.recipes.length, 2);
+    assert.equal(servingsRejections, 1);
+    assert.equal(workspace.recipes.find(recipe => recipe.title === "Second soup").servings, 4);
+    requireServings = false;
     assert.equal(workspace.recipes.find(recipe => recipe.id === soupId).title, "Cloud soup");
     page.once("dialog", dialog => dialog.accept());
     await page.locator("#delete-recipe").click();
