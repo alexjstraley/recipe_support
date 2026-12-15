@@ -196,7 +196,7 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     assert.equal(await page.locator("#recipe-ingredients-list .item-row").count(), 2);
     assert.equal(await page.locator("#recipe-ingredients-list .item-name").first().textContent(), "nutritional yeast");
     assert.equal(await page.locator("#recipe-ingredients-list .item-quantity").first().textContent(), "½ cup");
-    assert.equal(await page.locator("[data-remove-recipe-ingredient]").count(), 0);
+    assert.deepEqual(await page.locator("#recipe-ingredients-list .card-actions button").allTextContents(), ["Manage ingredients"]);
     assert.equal(await page.locator("#recipe-instructions").inputValue(), "Blend until smooth.");
     assert.deepEqual(await page.evaluate(() => draftRecipeIngredients.map(({name, quantity}) => ({name, quantity}))), [
       {name: "nutritional yeast", quantity: "½ cup"}, {name: "canned white beans", quantity: "1 cup"}
@@ -221,8 +221,16 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     await page.locator("#edit-ingredient-name").fill("Cancel this change");
     await page.locator("#edit-ingredient-dialog button[value=cancel]").click();
     assert.equal(await page.locator("#recipe-ingredients-list .item-name").nth(1).textContent(), "canned cannellini beans");
-    if (await page.locator("#toggle-manage-ingredients").getAttribute("aria-pressed") !== "true") await page.locator("#toggle-manage-ingredients").click();
-    for (let i = 0; i < 2; i++) await page.locator("[data-remove-recipe-ingredient]").first().click();
+    const selectIngredients = page.locator("#select-ingredients");
+    await selectIngredients.click();
+    await page.locator("[data-select-ingredient]").last().check();
+    await page.locator("#edit-selected-ingredient").click();
+    assert.equal(await page.locator("#edit-ingredient-name").inputValue(), "canned cannellini beans");
+    await page.locator("#edit-ingredient-dialog button[value=cancel]").click();
+    await page.locator("#select-all-ingredients").click();
+    assert.equal(await page.locator("#edit-selected-ingredient").isVisible(), false);
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator("#remove-selected-ingredients").click();
     await page.locator("#new-recipe").click();
     await page.locator("#recipe-name").fill("Cloud soup");
     assert.equal(await page.getByLabel("Servings (optional)").isVisible(), true);
@@ -235,7 +243,6 @@ const server = spawn(process.execPath, ["local-server.js"], { cwd: require("node
     assert.deepEqual(await page.locator("#recipe-ingredients-list .item-quantity").allTextContents(), ["1 cup", "1 cup"]);
     await page.locator("#recipe-ingredient-item").fill("Salt");
     await page.locator("#add-recipe-ingredient").click();
-    const selectIngredients = page.locator("#select-ingredients");
     const rows = page.locator("#recipe-ingredients-list .item-row");
     await selectIngredients.click();
     assert.equal(await page.locator("#remove-selected-ingredients").isDisabled(), true);
