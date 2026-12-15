@@ -8,6 +8,8 @@ let authGeneration = 0;
 let failedDraft = null;
 let saveInFlight = false;
 let recipeDirty = false;
+let scheduledRecipeId = null;
+let retryRecipeId = null;
 
 const COMMON_ITEMS = [
   { name: "Apples", tag: "green" },
@@ -185,22 +187,25 @@ function ensureState(nextState) {
   };
 }
 
-function saveState() {
+function saveState(recipeId = null) {
   // Coalesce nested synchronous edits (learning tags and adding an item) into one save.
-  if (saveScheduled) return;
   if (saveInFlight) {
     setStatus("A save is already in progress. Wait before making another change.", true);
     return;
   }
+  if (recipeId) scheduledRecipeId = recipeId;
+  if (saveScheduled) return;
   saveScheduled = true;
   setBusy(true, "Saving…");
   const generation = authGeneration;
   queueMicrotask(async () => {
     saveScheduled = false;
+    const submittedRecipeId = scheduledRecipeId;
+    scheduledRecipeId = null;
     if (generation !== authGeneration) return;
     saveInFlight = true;
     const draft = structuredClone(state);
-    if (!failedDraft) rememberRecoveryDraft(draft);
+    if (!failedDraft || (submittedRecipeId && submittedRecipeId === retryRecipeId)) rememberRecoveryDraft(draft);
     try {
       if (!sessionUser || !savedState) throw new Error("Sign in before saving.");
       const changes = CloudStore.changes(savedState, draft, sessionUser);
@@ -210,6 +215,11 @@ function saveState() {
         if (generation !== authGeneration) return;
         state = ensureState(CloudStore.decode(data, sessionUser, defaultState));
         savedState = structuredClone(state);
+      }
+      if (submittedRecipeId) {
+        recipeDirty = false;
+        if (submittedRecipeId === retryRecipeId) failedDraft = null;
+        retryRecipeId = null;
       }
       if (!failedDraft) forgetRecoveryDraft();
       updateRecoveryActions();
@@ -222,8 +232,18 @@ function saveState() {
       rememberRecoveryDraft(draft);
       updateRecoveryActions();
       state = structuredClone(savedState || defaultState);
+      retryRecipeId = submittedRecipeId;
+      if (submittedRecipeId) {
+        // Keep the form separate from the rolled-back workspace, even with other recipes.
+        creatingRecipe = !state.recipes.some(recipe => recipe.id === submittedRecipeId);
+        editingRecipeId = creatingRecipe ? null : submittedRecipeId;
+        recipeDirty = true;
+      }
       render();
-      setStatus("Save failed: " + error.message + " Your unsaved changes can be downloaded. Refresh before trying again.", true);
+      const guidance = submittedRecipeId
+        ? " Your recipe is still in the editor. You can edit it and save again."
+        : " Your unsaved changes can be downloaded. Refresh before trying again.";
+      setStatus("Save failed: " + error.message + guidance, true);
     } finally {
       if (generation === authGeneration) { saveInFlight = false; setBusy(false); }
     }
@@ -446,15 +466,14 @@ recipeForm.addEventListener("submit", (event) => {
     if (!recipe || !assertOwner(recipe)) return;
     Object.assign(recipe, payload);
   } else {
-    const recipe = { id: id("recipe"), owner: sessionEmail, ownerId: sessionUser.id, createdAt: now, ...payload };
+    const recipe = { id: retryRecipeId || id("recipe"), owner: sessionEmail, ownerId: sessionUser.id, createdAt: now, ...payload };
     state.recipes.push(recipe);
     editingRecipeId = recipe.id;
   }
 
   creatingRecipe = false;
-  recipeDirty = false;
-  saveState();
-  render();
+  recipeDirty = true;
+  saveState(editingRecipeId);
 });
 
 $("#clear-recipe").addEventListener("click", startNewRecipe);
@@ -624,6 +643,7 @@ async function handleSession(session) {
   sessionEmail = user?.email || null;
   state = ensureState(structuredClone(defaultState));
   savedState = null; failedDraft = null; saveInFlight = false; recipeDirty = false;
+  retryRecipeId = null;
   updateRecoveryActions();
   document.querySelectorAll("input[type=password]").forEach(input => { input.value = ""; });
   document.querySelectorAll("#app-screen form").forEach(form => form.reset());
@@ -1088,6 +1108,7 @@ function clearPlannedRecipes() {
 function deleteRecipe(recipeId) {
   if (!confirm("Delete this recipe and its sharing settings?")) return;
   recipeDirty = false;
+  retryRecipeId = null;
   const recipe = state.recipes.find((item) => item.id === recipeId);
   if (!recipe || !assertOwner(recipe)) return;
   state.recipes = state.recipes.filter((item) => item.id !== recipeId);
@@ -2223,6 +2244,7 @@ $("#discard-unsaved").addEventListener("click", () => {
 });
 function discardRecipeDraft() {
   if (recipeDirty && !confirm("Discard unsaved recipe edits?")) return false;
+  retryRecipeId = null;
   recipeDirty = false; return true;
 }
 recipeForm.addEventListener("input", () => { recipeDirty = true; });
