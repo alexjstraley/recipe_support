@@ -4,6 +4,7 @@ let sessionUser = null;
 let savedState = null;
 let busy = false;
 let saveScheduled = false;
+let focusIngredientAfterSave = false;
 let authGeneration = 0;
 let failedDraft = null;
 let saveInFlight = false;
@@ -200,6 +201,8 @@ function saveState(recipeId = null) {
   queueMicrotask(async () => {
     saveScheduled = false;
     const submittedRecipeId = scheduledRecipeId;
+    const returnToIngredient = focusIngredientAfterSave;
+    focusIngredientAfterSave = false;
     scheduledRecipeId = null;
     if (generation !== authGeneration) return;
     saveInFlight = true;
@@ -244,7 +247,11 @@ function saveState(recipeId = null) {
         : " Your unsaved changes can be downloaded. Refresh before trying again.";
       setStatus("Save failed: " + error.message + guidance, true);
     } finally {
-      if (generation === authGeneration) { saveInFlight = false; setBusy(false); }
+      if (generation === authGeneration) {
+        saveInFlight = false;
+        setBusy(false);
+        if (returnToIngredient) $("#recipe-ingredient-item").focus();
+      }
     }
   });
 }
@@ -347,7 +354,10 @@ document.querySelectorAll("[data-auth-mode]").forEach((button) => {
 });
 
 document.querySelectorAll("[data-view]").forEach((button) => {
-  button.addEventListener("click", () => showView(button.dataset.view));
+  button.addEventListener("click", () => {
+    showView(button.dataset.view);
+    if (button.dataset.view === "recipes") $("#recipe-ingredient-item").focus({ preventScroll: true });
+  });
 });
 
 $("#profile-toggle").addEventListener("click", () => {
@@ -487,7 +497,7 @@ $("#clear-recipe-text").addEventListener("click", () => {
   $("#recipe-import-text").value = "";
   $("#recipe-text-import-message").textContent = "";
 });
-$("#add-recipe-ingredient").addEventListener("click", addDraftRecipeIngredient);
+$("#add-recipe-ingredient").addEventListener("click", addIngredientAndFocusNext);
 $("#clear-recipe-ingredient").addEventListener("click", clearRecipeIngredientFields);
 $("#recipe-ingredient-item").addEventListener("input", () => {
   applySuggestedTag("#recipe-ingredient-item", "#recipe-ingredient-tag");
@@ -499,7 +509,7 @@ $("#recipe-ingredient-item").addEventListener("change", () => {
   $(selector).addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    addDraftRecipeIngredient();
+    addIngredientAndFocusNext();
   });
 });
 
@@ -1095,7 +1105,7 @@ function openRecipe(recipeId) {
   editingRecipeId = recipeId;
   creatingRecipe = false;
   render();
-  $("#recipe-name").focus();
+  $("#recipe-ingredient-item").focus();
 }
 
 function attachRecipeChipInteraction(button) {
@@ -1418,7 +1428,7 @@ function startNewRecipe() {
   creatingRecipe = true;
   renderRecipeSelection();
   renderActiveRecipe(null, currentLists());
-  $("#recipe-name").focus();
+  $("#recipe-ingredient-item").focus();
 }
 
 function renderRecipeSelection() {
@@ -1673,6 +1683,13 @@ function clearRecipeFields() {
 
 function splitIngredientNames(value) {
   return value.split(",").map(name => name.trim()).filter(Boolean);
+}
+
+function addIngredientAndFocusNext() {
+  if (!addDraftRecipeIngredient()) return;
+  // Learning a new ingredient makes the form inert until preferences finish saving.
+  if (saveScheduled) focusIngredientAfterSave = true;
+  else $("#recipe-ingredient-item").focus();
 }
 
 function addDraftRecipeIngredient() {
